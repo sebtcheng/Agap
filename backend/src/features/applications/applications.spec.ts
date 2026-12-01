@@ -48,8 +48,38 @@ describe('Jobseeker reapplication workflow', () => {
     );
   });
 
-  it('rejects reapplication with 400 when applications.status is not Excluded', async () => {
-    for (const status of ['Pending', 'Application Submitted', 'Qualified', 'Disqualified']) {
+  it('allows reapplication when applications.status is Disqualified and sets PENDING', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'app-dq',
+            applicant_id: 42,
+            status: 'Disqualified',
+            application_status: 'Disqualified',
+            reapplication_status: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'app-dq',
+            applicant_id: 42,
+            status: 'Disqualified',
+            reapplication_status: 'PENDING',
+            reapplied_at: '2026-12-01T01:30:00.000Z',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const res = await ApplicationsService.submitReapplication('app-dq', 42);
+    expect(res.reapplication_status).toBe('PENDING');
+  });
+
+  it('rejects reapplication with 400 when applications.status is not Excluded or Disqualified', async () => {
+    for (const status of ['Pending', 'Application Submitted', 'Qualified']) {
       mockQuery.mockResolvedValueOnce({
         rows: [
           {

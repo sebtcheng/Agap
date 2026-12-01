@@ -2,9 +2,10 @@ import React from 'react';
 import { FileText, Briefcase, Star, MapPin, Users, Check, RotateCcw, Clock, XCircle, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
-function isExcludedApplicationStatus(job: any): boolean {
+function isReapplicableApplicationStatus(job: any): boolean {
   const raw = job?.applicationDbStatus ?? job?.rawStatus ?? (job?.status !== 'Active' ? job?.status : '');
-  return String(raw || '').trim().toLowerCase() === 'excluded';
+  const norm = String(raw || '').trim().toLowerCase();
+  return norm === 'excluded' || norm === 'disqualified';
 }
 
 function getReapplicationStatus(job: any): '' | 'PENDING' | 'ACCEPTED' | 'REJECTED' {
@@ -19,7 +20,7 @@ const JobCard = ({ job, tab, appliedJobIds = [], savedJobIds = [], toggleSaveJob
   const isSaved = savedJobIds.includes(job.id || job.positionId);
   const isInvited = Boolean(job.is_invited || job.isInvited || job.has_allowed_email_access);
   const title = job.title || job.position || 'Unknown Position';
-  const isExcluded = isExcludedApplicationStatus(job);
+  const isReapplicable = isReapplicableApplicationStatus(job);
   const reappStatus = getReapplicationStatus(job);
   const isSubmittingReapply = Boolean(reapplyingAppId && reapplyingAppId === job.id);
 
@@ -117,7 +118,7 @@ const JobCard = ({ job, tab, appliedJobIds = [], savedJobIds = [], toggleSaveJob
                 {job.assessmentStatus || 'N/A'}
               </div>
             </div>
-            {isExcluded && (
+            {isReapplicable && (
               <div className="mt-2 flex flex-col items-center justify-center gap-2 w-full">
                 {reappStatus === 'PENDING' ? (
                   <span className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[12px] font-bold bg-amber-50 text-amber-800 border border-amber-200 uppercase tracking-wide shadow-xs">
@@ -212,7 +213,7 @@ const JobTableList = ({ jobs, tab, appliedJobIds = [], savedJobIds = [], toggleS
               const isSaved = savedJobIds.includes(job.id || job.positionId);
               const isInvited = Boolean(job.is_invited || job.isInvited || job.has_allowed_email_access);
               const title = job.title || job.position || 'Unknown Position';
-              const isExcluded = isExcludedApplicationStatus(job);
+              const isReapplicable = isReapplicableApplicationStatus(job);
               const reappStatus = getReapplicationStatus(job);
               const isSubmittingReapply = Boolean(reapplyingAppId && reapplyingAppId === job.id);
 
@@ -281,7 +282,7 @@ const JobTableList = ({ jobs, tab, appliedJobIds = [], savedJobIds = [], toggleS
                   {/* Actions Column */}
                   <td className="px-6 py-5 align-top">
                     <div className="flex flex-col gap-2 min-w-[140px]">
-                      {tab === 'my-applications' && isExcluded ? (
+                      {tab === 'my-applications' && isReapplicable ? (
                         reappStatus === 'PENDING' ? (
                           <span className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 uppercase tracking-wide whitespace-nowrap">
                             <Clock className="w-3 h-3" /> Reapplication Pending

@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { pool } from '../../database';
 import { DocumentsService } from '../documents/documents.service';
-import { isExcludedApplicationStatus } from './applications.validation';
+import { isReapplicableApplicationStatus } from './applications.validation';
 
 /**
  * Application-readiness validation for POST /api/applicants/apply-job.
@@ -391,9 +391,9 @@ class ApplicationsServiceClass {
       throw err;
     }
 
-    if (!isExcludedApplicationStatus(existing.status)) {
+    if (!isReapplicableApplicationStatus(existing.status)) {
       const err: any = new Error(
-        'Reapplication is only allowed when application status is Excluded.',
+        'Reapplication is only allowed when application status is Excluded or Disqualified.',
       );
       err.status = 400;
       throw err;
