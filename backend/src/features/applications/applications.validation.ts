@@ -1,4 +1,9 @@
 export const EXCLUDED_APPLICATION_STATUS = 'Excluded';
+export const DISQUALIFIED_APPLICATION_STATUS = 'Disqualified';
+export const REAPPLICABLE_APPLICATION_STATUSES = [
+  EXCLUDED_APPLICATION_STATUS,
+  DISQUALIFIED_APPLICATION_STATUS,
+] as const;
 
 export type ReapplicationStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
 
@@ -7,6 +12,15 @@ export function isExcludedApplicationStatus(status: unknown): boolean {
     String(status ?? '')
       .trim()
       .toLowerCase() === EXCLUDED_APPLICATION_STATUS.toLowerCase()
+  );
+}
+
+export function isReapplicableApplicationStatus(status: unknown): boolean {
+  const normalized = String(status ?? '')
+    .trim()
+    .toLowerCase();
+  return REAPPLICABLE_APPLICATION_STATUSES.some(
+    (allowed) => allowed.toLowerCase() === normalized,
   );
 }
 
