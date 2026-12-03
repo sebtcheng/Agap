@@ -6,179 +6,153 @@ jest.mock('../../database', () => ({
   },
 }));
 
-import { ApplicationsService } from './applications.service';
-import { submitReapplication } from './applications.controller';
+jest.mock('../../applicants/applicants.service', () => ({
+  ApplicantsService: {
+    findOne: jest.fn(),
+    applyJob: (...args: any[]) =>
+      ApplicationsService.applyJob(
+        ...(args as Parameters<typeof ApplicationsService.applyJob>),
+      ),
+  },
+}));
 
-describe('Jobseeker reapplication workflow', () => {
+jest.mock('../documents/documents.service', () => ({
+  DocumentsService: {
+    getNextBatchNumber: jest.fn().mockResolvedValue(1),
+    batchLogDocumentAuditRecords: jest.fn().mockResolvedValue(undefined),
+  },
+}));
+
+import { ApplicationsService } from './applications.service';
+import { applyJob } from './applications.controller';
+import { ApplicantsService } from '../../applicants/applicants.service';
+
+describe('Jobseeker application submission (reapplication disabled)', () => {
   beforeEach(() => {
     mockQuery.mockReset();
+    jest.clearAllMocks();
   });
 
-  it('allows reapplication strictly when applications.status is Excluded and sets PENDING', async () => {
+  it('rejects reapplication attempts for an already-applied or EXCLUDED vacancy with 409 and performs zero writes', async () => {
+    for (const existingStatus of ['Excluded', 'Disqualified', 'Pending']) {
+      mockQuery.mockReset();
+      mockQuery
+        .mockResolvedValueOnce({
+          rows: [{ applicant_number: '2026-0001', other_information: {} }],
+        })
+        .mockResolvedValueOnce({
+          rows: [{ id: 'app-1', status: existingStatus }],
+        });
+
+      await expect(
+        ApplicationsService.applyJob(42, 'Guidance Counselor I', 'cluster-1'),
+      ).rejects.toMatchObject({ status: 409 });
+
+      const sqlCalls = mockQuery.mock.calls.map((c) => String(c[0]));
+      expect(
+        sqlCalls.some((sql) => /\b(INSERT|UPDATE|DELETE)\b/i.test(sql)),
+      ).toBe(false);
+    }
+  });
+
+  it('controller returns 409 JSON error when applicant already applied or was excluded', async () => {
+    (ApplicantsService.findOne as jest.Mock).mockResolvedValueOnce({
+      id: 42,
+      educational_background: [
+        { level: 'SECONDARY', school: 'High School' },
+        { level: 'COLLEGE', school: 'State University' },
+      ],
+      questionnaire_responses: {
+        '34a': 'No',
+        '34b': 'No',
+        '35a': 'No',
+        '35b': 'No',
+        '36': 'No',
+        '37': 'No',
+        '38a': 'No',
+        '38b': 'No',
+        '39': 'No',
+        '40a': 'No',
+        '40b': 'No',
+        '40b_ethnic': 'No',
+        '40c': 'No',
+      },
+      other_information: {
+        references: [
+          { name: 'Ref 1', address: 'Addr 1', telephone: '09171111111' },
+          { name: 'Ref 2', address: 'Addr 2', telephone: '09172222222' },
+          { name: 'Ref 3', address: 'Addr 3', telephone: '09173333333' },
+        ],
+        governmentId: {
+          type: 'PhilSys',
+          idNo: '1234-5678',
+          datePlace: 'Manila',
+        },
+      },
+    });
+
     mockQuery
       .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'app-1',
-            applicant_id: 42,
-            status: 'Excluded',
-            application_status: 'Excluded',
-            reapplication_status: null,
-          },
-        ],
+        rows: [{ applicant_number: '2026-0001', other_information: {} }],
       })
       .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'app-1',
-            applicant_id: 42,
-            status: 'Excluded',
-            reapplication_status: 'PENDING',
-            reapplied_at: '2026-11-26T06:00:00.000Z',
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] });
+        rows: [{ id: 'app-excluded' }],
+      });
 
-    const res = await ApplicationsService.submitReapplication('app-1', 42);
-    expect(res.reapplication_status).toBe('PENDING');
-    expect(mockQuery).toHaveBeenCalledWith(
-      expect.stringContaining("SET reapplication_status = 'PENDING'"),
-      ['app-1'],
+    const json = jest.fn();
+    const status = jest.fn(() => ({ json }));
+
+    await applyJob(
+      {
+        body: {
+          applicantId: 42,
+          jobTitle: 'Guidance Counselor I',
+          positionId: 'cluster-1',
+        },
+      } as any,
+      { status, json } as any,
+    );
+
+    expect(status).toHaveBeenCalledWith(409);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining('already applied'),
+      }),
     );
   });
 
-  it('allows reapplication when applications.status is Disqualified and sets PENDING', async () => {
+  it('allows first-time application when no prior application exists for the job cluster', async () => {
     mockQuery
       .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'app-dq',
-            applicant_id: 42,
-            status: 'Disqualified',
-            application_status: 'Disqualified',
-            reapplication_status: null,
-          },
-        ],
+        rows: [{ applicant_number: '2026-0001', other_information: {} }],
       })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
         rows: [
           {
-            id: 'app-dq',
-            applicant_id: 42,
-            status: 'Disqualified',
-            reapplication_status: 'PENDING',
-            reapplied_at: '2026-12-01T01:30:00.000Z',
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] });
-
-    const res = await ApplicationsService.submitReapplication('app-dq', 42);
-    expect(res.reapplication_status).toBe('PENDING');
-  });
-
-  it('rejects reapplication with 400 when applications.status is not Excluded or Disqualified', async () => {
-    for (const status of ['Pending', 'Application Submitted', 'Qualified']) {
-      mockQuery.mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'app-2',
-            applicant_id: 42,
-            status,
-            application_status: status,
-            reapplication_status: null,
+            id: 'new-app-id',
+            applicant_id: '42',
+            job_cluster_id: 'cluster-2',
+            status: 'Pending',
           },
         ],
       });
 
-      await expect(
-        ApplicationsService.submitReapplication('app-2', 42),
-      ).rejects.toMatchObject({ status: 400 });
-    }
-  });
+    const result = await ApplicationsService.applyJob(
+      42,
+      'Guidance Counselor II',
+      'cluster-2',
+    );
 
-  it('enforces ownership check and returns 403 when another applicant submits', async () => {
-    mockQuery.mockResolvedValueOnce({
-      rows: [
-        {
-          id: 'app-1',
-          applicant_id: 99,
-          status: 'Excluded',
-          reapplication_status: null,
-        },
-      ],
+    expect(result).toMatchObject({
+      id: 'new-app-id',
+      status: 'Pending',
+      job_cluster_id: 'cluster-2',
     });
-
-    await expect(
-      ApplicationsService.submitReapplication('app-1', 42),
-    ).rejects.toMatchObject({ status: 403 });
-  });
-
-  it('allows resubmission when applications.status is Excluded and previous reapplication_status is REJECTED', async () => {
-    mockQuery
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'app-1',
-            applicant_id: 42,
-            status: 'Excluded',
-            application_status: 'Excluded',
-            reapplication_status: 'REJECTED',
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'app-1',
-            applicant_id: 42,
-            status: 'Excluded',
-            reapplication_status: 'PENDING',
-            reapplied_at: '2026-11-26T08:00:00.000Z',
-            reapplication_reviewed_at: null,
-            reapplication_reviewed_by: null,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] });
-
-    const res = await ApplicationsService.submitReapplication('app-1', 42);
-    expect(res.reapplication_status).toBe('PENDING');
-    expect(res.reapplication_reviewed_at).toBeNull();
-    expect(res.reapplication_reviewed_by).toBeNull();
     expect(mockQuery).toHaveBeenCalledWith(
-      expect.stringContaining('reapplication_reviewed_at = NULL'),
-      ['app-1'],
-    );
-  });
-
-  it('blocks duplicate reapplications with 409 when reapplication_status is PENDING', async () => {
-    mockQuery.mockResolvedValueOnce({
-      rows: [
-        {
-          id: 'app-1',
-          applicant_id: 42,
-          status: 'Excluded',
-          reapplication_status: 'PENDING',
-        },
-      ],
-    });
-    await expect(
-      ApplicationsService.submitReapplication('app-1', 42),
-    ).rejects.toMatchObject({ status: 409 });
-  });
-
-  it('controller validates payload and returns 400 when applicantId is missing', async () => {
-    const json = jest.fn();
-    const status = jest.fn(() => ({ json }));
-    await submitReapplication(
-      { params: { id: 'app-1' }, body: {}, headers: {} } as any,
-      { status, json } as any,
-    );
-    expect(status).toHaveBeenCalledWith(400);
-    expect(json).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.any(String) }),
+      expect.stringContaining('INSERT INTO applications'),
+      expect.arrayContaining(['42', 'cluster-2']),
     );
   });
 });

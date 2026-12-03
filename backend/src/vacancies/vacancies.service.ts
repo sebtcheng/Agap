@@ -86,8 +86,7 @@ export class VacanciesService {
 
     const appliedClusterIds = new Set<string>();
     appliedRes.rows.forEach((r: any) => {
-      const status = String(r.application_status || r.status || '').trim().toUpperCase();
-      if (r.job_cluster_id && status !== 'EXCLUDED' && status !== 'DISQUALIFIED') {
+      if (r.job_cluster_id) {
         appliedClusterIds.add(String(r.job_cluster_id).trim());
       }
     });

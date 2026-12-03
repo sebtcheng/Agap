@@ -1,7 +1,5 @@
-import { randomUUID } from 'crypto';
 import { pool } from '../../database';
 import { DocumentsService } from '../documents/documents.service';
-import { isReapplicableApplicationStatus } from './applications.validation';
 
 /**
  * Application-readiness validation for POST /api/applicants/apply-job.
@@ -166,21 +164,15 @@ class ApplicationsServiceClass {
     );
 
     const checkResult = await pool.query(
-      'SELECT id, status, application_status FROM applications WHERE applicant_id = $1 AND job_cluster_id = $2',
+      'SELECT id FROM applications WHERE applicant_id = $1 AND job_cluster_id = $2',
       [applicantId.toString(), jobClusterId],
     );
-    const hasActiveApp = checkResult.rows.some((row: any) => {
-      const appStatus = String(row.application_status || '').trim().toUpperCase();
-      const status = String(row.status || '').trim().toUpperCase();
-      const isExcludedOrDisqualified =
-        appStatus === 'EXCLUDED' ||
-        appStatus === 'DISQUALIFIED' ||
-        status === 'EXCLUDED' ||
-        status === 'DISQUALIFIED';
-      return !isExcludedOrDisqualified;
-    });
-    if (hasActiveApp) {
-      throw new Error('You have already applied for this job cluster.');
+    if (checkResult.rows.length > 0) {
+      const err: any = new Error(
+        'You have already applied for this job cluster. Reapplication is not permitted.',
+      );
+      err.status = 409;
+      throw err;
     }
 
     const appId = require('crypto').randomUUID();
@@ -366,77 +358,6 @@ class ApplicationsServiceClass {
       is_invited: Boolean(r.is_invited),
       isInvited: Boolean(r.is_invited),
     }));
-  }
-
-  async submitReapplication(applicationId: string, applicantId: number) {
-    const existingRes = await pool.query(
-      `SELECT id, applicant_id, status, application_status, reapplication_status
-       FROM applications
-       WHERE id = $1`,
-      [applicationId],
-    );
-
-    const existing = existingRes.rows[0];
-    if (!existing) {
-      const err: any = new Error('Application not found.');
-      err.status = 404;
-      throw err;
-    }
-
-    if (String(existing.applicant_id) !== String(applicantId)) {
-      const err: any = new Error(
-        'You are not authorized to submit a reapplication for this application.',
-      );
-      err.status = 403;
-      throw err;
-    }
-
-    if (!isReapplicableApplicationStatus(existing.status)) {
-      const err: any = new Error(
-        'Reapplication is only allowed when application status is Excluded or Disqualified.',
-      );
-      err.status = 400;
-      throw err;
-    }
-
-    const currentReappStatus = String(existing.reapplication_status || '')
-      .trim()
-      .toUpperCase();
-    if (currentReappStatus === 'PENDING') {
-      const err: any = new Error(
-        'A reapplication has already been submitted and is pending review.',
-      );
-      err.status = 409;
-      throw err;
-    }
-
-    const updatedRes = await pool.query(
-      `UPDATE applications
-       SET reapplication_status = 'PENDING',
-           reapplied_at = NOW(),
-           reapplication_reviewed_at = NULL,
-           reapplication_reviewed_by = NULL,
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING *`,
-      [applicationId],
-    );
-
-    try {
-      await pool.query(
-        `INSERT INTO application_history (id, application_id, text)
-         VALUES ($1, $2, $3)`,
-        [
-          randomUUID(),
-          applicationId,
-          'Applicant submitted a reapplication request.',
-        ],
-      );
-    } catch {
-      // Non-fatal history log
-    }
-
-    return updatedRes.rows[0];
   }
 
   async toggleSavedJob(applicantId: number, jobClusterId: string) {
