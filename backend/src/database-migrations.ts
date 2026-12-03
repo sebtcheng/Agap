@@ -141,7 +141,36 @@ export async function runSchemaMigrations(client: any) {
       WHERE current_stage IS NULL OR current_stage = 'UPDATING_DOCUMENTS';
       CREATE INDEX IF NOT EXISTS idx_reclass_gc_current_stage ON reclass_gc(current_stage);
       ALTER TABLE reclass_gc DROP COLUMN IF EXISTS registered_or_not;
-      DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'reclass_gc' AND indexdef LIKE '%(item_no)') THEN CREATE INDEX idx_reclass_gc_item_no ON reclass_gc(item_no); END IF; END $$;
+      DO $$
+      BEGIN
+        IF to_regclass('public.reclass_gc') IS NOT NULL
+           AND EXISTS (
+             SELECT 1
+             FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND table_name = 'reclass_gc'
+               AND column_name = 'item_no'
+           )
+           AND NOT EXISTS (
+             SELECT 1
+             FROM pg_indexes
+             WHERE schemaname = 'public'
+               AND tablename = 'reclass_gc'
+               AND indexdef LIKE '%(item_no)'
+           ) THEN
+          CREATE INDEX IF NOT EXISTS idx_reclass_gc_item_no ON reclass_gc(item_no);
+        END IF;
+        IF to_regclass('public.reclass_gc') IS NOT NULL
+           AND EXISTS (
+             SELECT 1
+             FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND table_name = 'reclass_gc'
+               AND column_name = 'initial_reclass_psi_cd'
+           ) THEN
+          CREATE INDEX IF NOT EXISTS idx_reclass_gc_initial_reclass_psi_cd ON reclass_gc(initial_reclass_psi_cd);
+        END IF;
+      END $$;
       CREATE INDEX IF NOT EXISTS idx_reclass_gc_email ON reclass_gc(email);
       CREATE INDEX IF NOT EXISTS idx_reclass_gc_school_id ON reclass_gc(school_id);
       DROP INDEX IF EXISTS idx_reclass_gc_update_app;
